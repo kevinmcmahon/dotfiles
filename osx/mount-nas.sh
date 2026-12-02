@@ -8,9 +8,7 @@
 #   NAS_MOUNT_POINT    — optional, defaults to /Volumes/$NAS_SHARE
 #   NAS_SENTINEL       — optional, defaults to $NAS_MOUNT_POINT/documents
 #
-# The sentinel check guards against stale mounts: macOS sometimes leaves an
-# empty /Volumes/<share> directory behind when an SMB mount goes dead, so we
-# probe a known subdirectory instead of just the mount point.
+# The mount table identifies the share. The sentinel checks that it responds.
 
 set -u
 
@@ -26,11 +24,56 @@ CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/nas-mount.env"
 : "${NAS_SENTINEL:=${NAS_MOUNT_POINT}/documents}"
 
 SMB_URL="smb://${NAS_USER}@${NAS_HOST}/${NAS_SHARE}"
+expected="smb://${NAS_HOST}/${NAS_SHARE}"
+shopt -s nocasematch  # SMB names are case-insensitive. Compare local mount paths with test.
 
-# Fast path: mount is already alive, nothing to do.
-if [ -d "$NAS_SENTINEL" ]; then
-    exit 0
-fi
+fail() {
+    printf 'mount-nas: %s\n' "$1" >&2
+    exit 1
+}
+
+# Return false for a free path. Stop on a collision before Finder can choose a numbered path.
+expected_share_is_mounted() {
+    local table line location source point fs actual remote server share
+    local at_target="" elsewhere=""
+    table=$(/sbin/mount) || fail "Cannot read the mount table."
+    while IFS= read -r line; do
+        location=${line%" ("*}
+        source=${location%%" on /"*}
+        point=${location#"$source on "}
+        fs=${line##*" ("}
+        fs=${fs%%[),]*}
+        if [[ $fs == smbfs ]]; then
+            remote=${source#//}
+            server=${remote%%/*}
+            share=${remote#*/}
+            # macOS percent-encodes the share in the mount table. Drop any user info.
+            printf -v share '%b' "${share//%/\\x}"
+            actual="smb://${server##*@}/$share"
+        else
+            actual="$fs filesystem"
+        fi
+        if [ "$point" = "$NAS_MOUNT_POINT" ]; then
+            at_target=$actual
+        elif [[ $actual == "$expected" ]]; then
+            elsewhere=$point
+        fi
+    done <<< "$table"
+    if [[ -n $at_target && $at_target != "$expected" ]]; then
+        fail "$NAS_MOUNT_POINT is occupied by $at_target. Expected $expected.${elsewhere:+ Found it at $elsewhere.}"
+    fi
+    [[ -z $elsewhere ]] || fail "$expected is mounted at $elsewhere. Its only expected path is $NAS_MOUNT_POINT."
+    if [[ -n $at_target ]]; then
+        [ -d "$NAS_SENTINEL" ] || fail "$expected is mounted at $NAS_MOUNT_POINT but $NAS_SENTINEL is unavailable."
+        return 0
+    fi
+    if [[ -e $NAS_MOUNT_POINT || -L $NAS_MOUNT_POINT ]]; then
+        fail "$NAS_MOUNT_POINT exists without the expected mount $expected."
+    fi
+    return 1
+}
+
+expected_share_is_mounted && exit 0
 
 # Require a Keychain entry before attempting the mount. Without one, osascript
 # would pop a GUI password prompt every StartInterval cycle.
@@ -47,4 +90,7 @@ if ! /usr/bin/nc -z -G 2 "$NAS_HOST" 445 >/dev/null 2>&1; then
     exit 0
 fi
 
-/usr/bin/osascript -e "mount volume \"$SMB_URL\"" >/dev/null 2>&1
+# Another process can mount a volume while the network probe runs.
+expected_share_is_mounted && exit 0
+/usr/bin/osascript -e "mount volume \"$SMB_URL\"" >/dev/null 2>&1 || fail "Finder could not mount $expected."
+expected_share_is_mounted || fail "Finder did not mount $expected at $NAS_MOUNT_POINT."

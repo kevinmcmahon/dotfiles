@@ -20,6 +20,10 @@ Skip just the NAS mount agent with `SKIP_NAS_MOUNT=1`.
 
 Keeps a QNAP SMB share automatically mounted, surviving sleep/wake and reboots.
 
+The agent checks the SMB server, share, and mount point before accepting a mount.
+If another volume occupies the path, the agent logs the conflict in `~/Library/Logs/mount-nas.log` and retries on its next run.
+The log also identifies a share that Finder mounted at a numbered path.
+
 1. **Prime the Keychain.** Open Finder → `Cmd+K` → enter
    `smb://<user>@<host>/<share>`. When prompted, check **"Remember this password
    in my keychain"**.

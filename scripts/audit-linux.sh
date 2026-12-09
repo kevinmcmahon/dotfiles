@@ -189,9 +189,38 @@ llm_data_dir="$HOME/.config/io.datasette.llm"
 check_symlink "$llm_data_dir/templates" "$DOTFILES_DIR/llm/templates.symlink" "llm templates"
 
 # --- Rex server ---
+
+# The repo drop-in copies the package's ExecStart and appends the Tailscale
+# flags, so it must be the package command followed by --tailscale. A Rex
+# update that changes the package command needs the copy updated too.
+check_rex_drop_in_command() {
+  local repo_drop_in="$DOTFILES_DIR/rex/systemd/tailscale.conf"
+  local package drop_in
+  if [[ ! -f "$repo_drop_in" ]]; then
+    warn "rex/systemd/tailscale.conf missing from the dotfiles repo; cannot compare it with the rex.service start command"
+    return
+  fi
+
+  package="$(systemctl --user cat rex.service 2>/dev/null | last_exec_start)"
+  if [[ -z "$package" ]]; then
+    warn "could not read the rex.service start command; compare it with rex/systemd/tailscale.conf by hand (systemctl --user cat rex.service)"
+    return
+  fi
+
+  drop_in="$(last_exec_start <"$repo_drop_in")"
+  if [[ "$drop_in" == "$package --tailscale"* ]]; then
+    pass "drop-in keeps the rex.service start command: $package"
+  else
+    warn "rex.service start command changed to: $package (update ExecStart in rex/systemd/tailscale.conf to start with it)"
+  fi
+}
+
 section "Rex Server"
 case "$(rex_user_unit_state)" in
-  present) check_expected_state rex ;;
+  present)
+    check_expected_state rex
+    check_rex_drop_in_command
+    ;;
   absent) pass "rex.service not found for this user; no drop-in expected" ;;
   unreachable) warn "user systemd manager unreachable; run the audit from a login session such as SSH to check Rex" ;;
 esac

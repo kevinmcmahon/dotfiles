@@ -569,7 +569,7 @@ Linux counterpart of the macOS audit. It sources the same `scripts/lib/audit.sh`
 - Cargo tools (tree-sitter, delta/git-delta, viu, jless, yazi)
 - Python tooling (ruff, neovim python venv)
 - LLM tool + plugins + template symlinks (at `~/.config` path)
-- Rex server drop-in, when the user systemd manager knows `rex.service`
+- Rex server drop-in, when the user systemd manager knows `rex.service`, and whether its command is still the package's `ExecStart` plus the Tailscale flags
 - AI CLIs (claude, codex, opencode), Claude/Codex/OpenCode config symlinks, copied config files, real skills directories, executable Claude and Codex hooks, and generated common AI docs
 - Claude Code plugins and marketplaces declared in `claude/settings.json` are actually installed
 - Perplexity skill is provisioned for Codex and OpenCode, with `pplx-search` on `PATH`
@@ -589,9 +589,11 @@ profile, bootstrap links `rex/systemd/tailscale.conf` into that unit's drop-in
 directory and reloads the user systemd manager. Bootstrap never restarts Rex,
 because a restart ends every Rex session.
 
-The drop-in replaces the package's `ExecStart` line. When a Rex package update
-changes that line, update the drop-in to match (`systemctl --user cat
-rex.service` shows both).
+The drop-in replaces the package's `ExecStart` line with a copy that adds the
+Tailscale flags. A Rex package update that changes the package line does not
+reach the copy, so `scripts/audit-linux.sh` warns when the drop-in's command is
+no longer the package's command followed by `--tailscale`. Then update the
+drop-in to match (`systemctl --user cat rex.service` shows both).
 
 One-time setup on each new machine, after bootstrap:
 

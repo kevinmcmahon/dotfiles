@@ -114,6 +114,26 @@ check_copy_once() {
   fi
 }
 
+# Prints the command of the last ExecStart= assignment in systemd unit text on
+# stdin, without surrounding whitespace. An empty assignment resets it, as in
+# systemd. Reading stops at the first drop-in header that `systemctl cat`
+# prints (`# /…/<name>.service.d/*.conf` or a shared `…/service.d/*.conf`),
+# so for `systemctl cat` output the result is the unit file's own command.
+# A command continued over several lines with `\` is read as its first line.
+last_exec_start() {
+  local drop_in_header='^# /.+[./]service\.d/[^/]+\.conf$'
+  local assignment='^ExecStart[[:space:]]*=[[:space:]]*(.*)$'
+  local line command=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ $drop_in_header ]] && break
+    if [[ "$line" =~ $assignment ]]; then
+      command="${BASH_REMATCH[1]}"
+      command="${command%"${command##*[![:space:]]}"}"
+    fi
+  done
+  printf '%s\n' "$command"
+}
+
 # Checks the rows of one expected-state group (see expected-state.sh). Labels
 # show the destination with $HOME written as ~.
 check_expected_state() {

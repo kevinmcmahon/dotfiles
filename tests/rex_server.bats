@@ -20,14 +20,29 @@ setup() {
   mkdir -p "$HOME" "$DOTFILES_DIR/rex/systemd" "$STUB_BIN"
   cp "$REPO_ROOT/rex/systemd/tailscale.conf" "$DOTFILES_DIR/rex/systemd/tailscale.conf"
   export PATH="$STUB_BIN:/usr/bin:/bin"
+  export REX_PACKAGE_EXECSTART="/usr/bin/rex server run --log-format text"
   without_rex_service
 }
 
 # systemctl stubs: each logs its arguments. `systemctl --user show-environment`
 # succeeds when the user manager is reachable, and `systemctl --user cat
 # rex.service` succeeds only when the machine also has Rex.
+#
+# With Rex, `cat` prints the packaged unit the way systemd does: a "# <path>"
+# header per file, the package's unit first and then the drop-in. The package
+# runs REX_PACKAGE_EXECSTART (no ExecStart line when it is empty), and its
+# comments include a line that looks like a file header, as the real unit's do.
+# `cat` still succeeds when the repo drop-in is missing, so rex_user_unit_state
+# reports Rex as present and the audit reaches its missing-file check.
 with_rex_service() {
-  make_stub systemctl 'echo "$*" >>"$SYSTEMCTL_LOG"'
+  make_stub systemctl 'echo "$*" >>"$SYSTEMCTL_LOG"
+[[ "$*" == "--user cat rex.service" ]] || exit 0
+printf "# /usr/lib/systemd/user/rex.service\n"
+printf "# /usr/lib/systemd/system, which runs one shared server.\n"
+printf "[Service]\n"
+[[ -z "$REX_PACKAGE_EXECSTART" ]] || printf "ExecStart=%s\n" "$REX_PACKAGE_EXECSTART"
+printf "\n# %s\n" "$HOME/.config/systemd/user/rex.service.d/tailscale.conf"
+cat "$DOTFILES_DIR/rex/systemd/tailscale.conf" 2>/dev/null || true'
 }
 
 without_rex_service() {
@@ -222,4 +237,80 @@ drop_in_dir() {
   rm "$STUB_BIN/systemctl"
 
   [ "$(PATH="$STUB_BIN" rex_user_unit_state)" = absent ]
+}
+
+@test "the Linux audit passes a drop-in that keeps the package start command" {
+  with_rex_service
+
+  run bash "$REPO_ROOT/scripts/audit-linux.sh"
+
+  local section
+  section="$(audit_section_lines "Rex Server")"
+  echo "$section"
+  [[ "$section" == *"✓"*"drop-in keeps the rex.service start command: $REX_PACKAGE_EXECSTART"* ]]
+}
+
+@test "the Linux audit warns when the package start command no longer matches the drop-in" {
+  with_rex_service
+  export REX_PACKAGE_EXECSTART="/usr/bin/rex server run --log-format json --log-max-size 50MiB"
+  mkdir -p "$(drop_in_dir)"
+  ln -s "$DOTFILES_DIR/rex/systemd/tailscale.conf" "$(drop_in_dir)/tailscale.conf"
+
+  run bash "$REPO_ROOT/scripts/audit-linux.sh"
+
+  local section
+  section="$(audit_section_lines "Rex Server")"
+  echo "$section"
+  [[ "$section" == *"⚠"*"rex.service start command changed to: $REX_PACKAGE_EXECSTART"* ]]
+  [[ "$section" == *"rex/systemd/tailscale.conf"* ]]
+  [[ "$section" != *"✗"* ]]
+}
+
+@test "the Linux audit warns when it cannot read the package start command" {
+  with_rex_service
+  export REX_PACKAGE_EXECSTART=""
+
+  run bash "$REPO_ROOT/scripts/audit-linux.sh"
+
+  local section
+  section="$(audit_section_lines "Rex Server")"
+  echo "$section"
+  [[ "$section" == *"⚠"*"could not read the rex.service start command"* ]]
+}
+
+@test "the Linux audit warns when the package start command drops arguments the drop-in still has" {
+  with_rex_service
+  export REX_PACKAGE_EXECSTART="/usr/bin/rex server run"
+
+  run bash "$REPO_ROOT/scripts/audit-linux.sh"
+
+  local section
+  section="$(audit_section_lines "Rex Server")"
+  echo "$section"
+  [[ "$section" == *"⚠"*"rex.service start command changed to: /usr/bin/rex server run ("* ]]
+}
+
+@test "last_exec_start reads ExecStart the way systemd does and stops at any drop-in" {
+  source "$REPO_ROOT/scripts/lib/audit.sh"
+
+  [ "$(printf 'ExecStart = /bin/a b  \n' | last_exec_start)" = "/bin/a b" ]
+  [ "$(printf 'ExecStart=/bin/a\nExecStart=\n' | last_exec_start)" = "" ]
+  [ "$(printf 'ExecStart=/bin/a\n# /etc/systemd/user/service.d/x.conf\nExecStart=/bin/b\n' | last_exec_start)" = "/bin/a" ]
+  [ "$(printf 'ExecStart=/bin/a\n# /etc/systemd/user/rex-.service.d/x.conf\nExecStart=/bin/b\n' | last_exec_start)" = "/bin/a" ]
+  [ "$(printf '# /usr/lib/systemd/system, which runs\nExecStart=/bin/a\n' | last_exec_start)" = "/bin/a" ]
+  [ "$(printf 'ExecStart=/bin/a\nExecStart=/bin/b' | last_exec_start)" = "/bin/b" ]
+}
+
+@test "the Linux audit names a missing repo drop-in instead of blaming the package" {
+  with_rex_service
+  rm "$DOTFILES_DIR/rex/systemd/tailscale.conf"
+
+  run bash "$REPO_ROOT/scripts/audit-linux.sh"
+
+  local section
+  section="$(audit_section_lines "Rex Server")"
+  echo "$section"
+  [[ "$section" == *"rex/systemd/tailscale.conf missing"* ]]
+  [[ "$section" != *"start command changed"* ]]
+  [[ "$output" != *"No such file or directory"* ]]
 }

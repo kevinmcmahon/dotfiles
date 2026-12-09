@@ -302,8 +302,6 @@ export FZF_CTRL_T_OPTS="--preview 'bat --color=always -n --line-range :5000 {}'"
 # NOTE: oh-my-zsh already ran compinit using the fpath prepared above.
 
 if [[ "${DOTFILES_PROFILE:-workstation}" == "workstation" ]]; then
-  alias claude-mem='bun "/Users/kevin/.claude/plugins/cache/thedotmack/claude-mem/12.1.5/scripts/worker-service.cjs"'
-
   # OpenClaw completion is workstation-only.
   [ -f "/home/mrrobot/.openclaw/completions/openclaw.zsh" ] && source "/home/mrrobot/.openclaw/completions/openclaw.zsh"
 fi

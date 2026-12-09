@@ -188,6 +188,14 @@ section "LLM Templates"
 llm_data_dir="$HOME/.config/io.datasette.llm"
 check_symlink "$llm_data_dir/templates" "$DOTFILES_DIR/llm/templates.symlink" "llm templates"
 
+# --- Rex server ---
+section "Rex Server"
+case "$(rex_user_unit_state)" in
+  present) check_expected_state rex ;;
+  absent) pass "rex.service not found for this user; no drop-in expected" ;;
+  unreachable) warn "user systemd manager unreachable; run the audit from a login session such as SSH to check Rex" ;;
+esac
+
 audit_section_claude_config
 audit_section_codex_config
 audit_section_ai_clis

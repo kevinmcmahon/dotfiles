@@ -18,9 +18,12 @@
 # `IFS=$'\t' read` merges adjacent tabs. Real directories come first in each
 # group so links and copies land inside them. Rows read DOTFILES_DIR,
 # CONFIG_DIR and HOME when called, not when this file is sourced.
+#
+# rex_user_unit_state decides where the Linux-only rex group applies. It is
+# the one function here that runs commands, and only when called.
 
 expected_state_groups() {
-  printf '%s\n' xdg tmux uv bun claude codex opencode
+  printf '%s\n' xdg tmux uv bun rex claude codex opencode
 }
 
 # Prints the rows of one group; fails on an unknown group name.
@@ -30,6 +33,7 @@ expected_state_rows() {
     tmux) expected_state_tmux ;;
     uv) expected_state_uv ;;
     bun) expected_state_bun ;;
+    rex) expected_state_rex ;;
     claude) expected_state_claude ;;
     codex) expected_state_codex ;;
     opencode) expected_state_opencode ;;
@@ -75,6 +79,33 @@ expected_state_uv() {
 # Bun reads its user config from the home directory.
 expected_state_bun() {
   expected_state_row link "$DOTFILES_DIR/bun/bunfig.toml" "$HOME/.bunfig.toml"
+}
+
+# Linux only: a systemd drop-in for the packaged rex.service. systemd reads
+# every *.conf in rex.service.d/, and a machine may hold drop-ins of its own
+# there, so the directory stays real and only the repo drop-in is linked.
+# The group applies only where rex_user_unit_state prints "present".
+expected_state_rex() {
+  local drop_in_dir="$CONFIG_DIR/systemd/user/rex.service.d"
+  expected_state_row real-dir - "$drop_in_dir"
+  expected_state_row link "$DOTFILES_DIR/rex/systemd/tailscale.conf" "$drop_in_dir/tailscale.conf"
+}
+
+# Prints whether this user's systemd manager knows rex.service: present,
+# absent, or unreachable. A machine without systemd has no rex.service. A
+# manager is unreachable from contexts without a user session bus, such as
+# `sudo -iu`, `su` or cron; only a login session such as SSH can tell whether
+# Rex is installed.
+rex_user_unit_state() {
+  if ! command -v systemctl &>/dev/null; then
+    echo absent
+  elif ! systemctl --user show-environment &>/dev/null; then
+    echo unreachable
+  elif systemctl --user cat rex.service &>/dev/null; then
+    echo present
+  else
+    echo absent
+  fi
 }
 
 # npm user config keys bootstrap sets and the audits check, one

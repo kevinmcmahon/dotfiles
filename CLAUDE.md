@@ -25,6 +25,7 @@ Personal dotfiles repo: modular, symlink-friendly, terminal-first config for mac
 - `nvim/` — Neovim config (standalone domain, separate from shell)
 - `ghostty/` — active terminal config
 - `tmux/` — tmux config and helpers
+- `rex/` — Rex server config (Linux systemd drop-in)
 - `starship/` — prompt config
 - `git/` — git config, hooks, templates, secret patterns
 - `scripts/` — reusable bootstrap/setup/utility scripts

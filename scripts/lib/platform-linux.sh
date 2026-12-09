@@ -188,6 +188,41 @@ set_default_shell_zsh() {
 
 apply_platform_config() {
   configure_userns_for_bwrap
+  configure_rex_server
+}
+
+# ------------------------------------------------------------------------------
+# configure_rex_server — run Rex's built-in Tailscale node
+#
+# Links the repo drop-in for the packaged rex.service (expected-state group
+# "rex") and reloads the user systemd manager. A machine counts as having Rex
+# when that manager knows rex.service (rex_user_unit_state).
+#
+# Never restarts Rex: a restart ends every Rex session, so the person restarts
+# it when it suits them. A new node then needs a one-time Tailscale sign-in;
+# see docs/bootstrap.md.
+# ------------------------------------------------------------------------------
+configure_rex_server() {
+  case "$(rex_user_unit_state)" in
+    present) ;;
+    absent)
+      log "Skipping Rex server config — rex.service not found for this user"
+      return 0
+      ;;
+    unreachable)
+      warn "Skipping Rex server config — the user systemd manager is unreachable; rerun bootstrap from a login session such as SSH"
+      return 0
+      ;;
+  esac
+
+  log "Configuring the Rex server (built-in Tailscale node)"
+  apply_expected_state rex
+
+  if ! systemctl --user daemon-reload; then
+    warn "systemctl --user daemon-reload failed; run it before restarting Rex"
+    return 0
+  fi
+  log "Rex picks up the drop-in on its next start: systemctl --user restart rex.service (ends every Rex session)"
 }
 
 # ------------------------------------------------------------------------------

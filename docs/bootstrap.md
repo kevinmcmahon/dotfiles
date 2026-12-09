@@ -94,7 +94,7 @@ work-wsl/
 | 5. Language Runtimes | Rust/rustup, uv, Deno, Bun, optionally Node.js (fnm + corepack) | `common.sh` + `platform-*.sh` |
 | 6. Dev Tooling | Neovim Python venv, ruff, llm + plugins, llm templates | `common.sh` |
 | 7. AI/Dev CLIs | Claude Code, Codex, OpenCode, AI config symlinks, then a warn-only audit of the Claude Code and Codex config | `common.sh` |
-| 8. Platform Config | macOS system defaults + Spotlight exclusions (no-op on Linux) | `platform-*.sh` |
+| 8. Platform Config | macOS: system defaults + Spotlight exclusions. Linux: user namespaces for bubblewrap, [Rex server](#rex-server-linux) drop-in | `platform-*.sh` |
 | 9. Post-install | Sanity checks for expected commands | `common.sh` + `platform-*.sh` |
 
 Symlinks must happen AFTER Phase 1 (which provides git and the package manager) but BEFORE Phase 3 (because on macOS, `brew bundle` reads `~/.BootstrapBrewfile` which is created by the symlink phase).
@@ -110,7 +110,7 @@ Each `lib/platform-*.sh` must define these 8 functions:
 | `install_platform_packages` | Remaining platform tools (after symlinks are in place) |
 | `install_rust_and_cargo_tools` | Shared rustup (from common) + platform-specific cargo/brew tools |
 | `set_default_shell_zsh` | chsh with platform-appropriate shell detection |
-| `apply_platform_config` | macOS defaults + spotlight; no-op on Linux |
+| `apply_platform_config` | macOS defaults + spotlight; Linux user namespaces + Rex server drop-in |
 | `post_checks_platform` | Extra platform-specific sanity checks |
 | `print_next_steps` | Platform-appropriate post-install instructions |
 
@@ -152,6 +152,7 @@ Each `lib/platform-*.sh` must define these 8 functions:
 | `tmux/tmux.conf` | `~/.config/tmux/tmux.conf` | tmux uses a real XDG dir so plugins can live beside the symlinked config |
 | `uv/uv.toml` | `~/.config/uv/uv.toml` | uv user config (release-age cooldown). uv writes its own files into `~/.config/uv/`, so the directory stays real and only `uv.toml` is linked |
 | `bun/bunfig.toml` | `~/.bunfig.toml` | Bun user config (release-age cooldown) |
+| `rex/systemd/tailscale.conf` | `~/.config/systemd/user/rex.service.d/tailscale.conf` | Linux only, when the user systemd manager knows `rex.service`. Runs Rex's built-in Tailscale node; see [Rex server](#rex-server-linux). `~/.config/systemd/user/rex.service.d` stays a real directory, because systemd reads every `*.conf` in it |
 | `zsh/env/` | `~/.zsh/env/` | Layered zsh environment |
 | `llm/templates.symlink/` | `<llm-data>/templates/` | llm template directory |
 | `claude/CLAUDE.md` | `~/.claude/CLAUDE.md` | Claude Code global instructions |
@@ -177,8 +178,8 @@ Each `lib/platform-*.sh` must define these 8 functions:
 
 ### Expected links, copies and real directories
 
-`scripts/lib/expected-state.sh` lists the fixed XDG, tmux, uv, Bun, Claude Code,
-Codex and OpenCode entries from the table above, one row per destination, each with
+`scripts/lib/expected-state.sh` lists the fixed XDG, tmux, uv, Bun, Rex, Claude
+Code, Codex and OpenCode entries from the table above, one row per destination, each with
 one of three kinds:
 
 | Kind | Bootstrap | Audit |
@@ -428,7 +429,7 @@ A topic directory can contain any combination of:
 
 If a tool writes mutable state inside its config directory, keep the local directory real and symlink only the repo-owned files into it. `tmux` is the current example of this exception.
 
-Current topics: `ai`, `bash`, `bun`, `claude`, `codex`, `gemini`, `ghostty`, `git`, `helix`, `iterm2`, `kitty`, `linux`, `lldb`, `llm`, `node`, `nvim`, `opencode`, `osx`, `rvm`, `starship`, `tmux`, `tools`, `uv`, `vale`, `vscode`, `yazi`, `zsh`
+Current topics: `ai`, `bash`, `bun`, `claude`, `codex`, `gemini`, `ghostty`, `git`, `helix`, `iterm2`, `kitty`, `linux`, `lldb`, `llm`, `node`, `nvim`, `opencode`, `osx`, `rex`, `rvm`, `starship`, `tmux`, `tools`, `uv`, `vale`, `vscode`, `yazi`, `zsh`
 
 ## Standalone Installers
 
@@ -568,6 +569,7 @@ Linux counterpart of the macOS audit. It sources the same `scripts/lib/audit.sh`
 - Cargo tools (tree-sitter, delta/git-delta, viu, jless, yazi)
 - Python tooling (ruff, neovim python venv)
 - LLM tool + plugins + template symlinks (at `~/.config` path)
+- Rex server drop-in, when the user systemd manager knows `rex.service`
 - AI CLIs (claude, codex, opencode), Claude/Codex/OpenCode config symlinks, copied config files, real skills directories, executable Claude and Codex hooks, and generated common AI docs
 - Claude Code plugins and marketplaces declared in `claude/settings.json` are actually installed
 - Perplexity skill is provisioned for Codex and OpenCode, with `pplx-search` on `PATH`
@@ -576,6 +578,41 @@ Linux counterpart of the macOS audit. It sources the same `scripts/lib/audit.sh`
 - pbcopy/pbpaste wrapper scripts
 
 Output: pass/fail/warn counts with a summary. Exit code 1 if any failures.
+
+## Rex server (Linux)
+
+Rex clients, such as the Rex iOS app, reach a Linux machine
+through Rex's built-in Tailscale node. The node is a tailnet device of its own,
+named `<short-hostname>-rex`, and admits only its Tailscale owner. The Rex
+package installs `rex.service` as a systemd user unit. On the workstation
+profile, bootstrap links `rex/systemd/tailscale.conf` into that unit's drop-in
+directory and reloads the user systemd manager. Bootstrap never restarts Rex,
+because a restart ends every Rex session.
+
+The drop-in replaces the package's `ExecStart` line. When a Rex package update
+changes that line, update the drop-in to match (`systemctl --user cat
+rex.service` shows both).
+
+One-time setup on each new machine, after bootstrap:
+
+1. Restart Rex: `systemctl --user restart rex.service`. This ends every Rex
+   session.
+2. Run `rex server status`, open the `authenticate:` URL, and sign in with the
+   Tailscale account that your other devices use.
+3. In the Tailscale admin console, turn off key expiry for the
+   `<short-hostname>-rex` device. If you skip this step, the node stops
+   working when its key expires.
+4. Wait for `rex server status` to show an `https:` URL. Then run
+   `rex server tailscale pair` and scan the QR code in the Rex iOS app.
+
+Rex keeps the node's identity in its own state directory, so later restarts
+need no new sign-in. `rex server tailscale off` stops serving on the tailnet
+until Rex next restarts. To stop for longer, delete the drop-in link, run
+`systemctl --user daemon-reload`, and restart Rex. Bootstrap links the drop-in
+again on its next run, and the audit fails while the link is missing.
+
+Bootstrap and the audit act only when the user systemd manager is reachable.
+Under `sudo -iu`, `su` or cron it is not, so both warn and skip the Rex step.
 
 ## Linux Peripherals
 

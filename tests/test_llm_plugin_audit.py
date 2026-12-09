@@ -29,12 +29,19 @@ def run_audit_with_llm_plugins(script, installed_plugins):
             stubs / "llm",
             "".join(f"echo '{plugin}'\n" for plugin in installed_plugins),
         )
+        # Report the audit's own platform so it gets past its platform guard on
+        # any host. The macOS guard also prints the sw_vers product version.
         if script == "audit-linux.sh":
-            # Report Linux so the audit gets past its platform guard on any host.
             write_stub(
                 stubs / "uname",
                 'case "$1" in -s|"") echo Linux ;; *) exec /usr/bin/uname "$@" ;; esac\n',
             )
+        else:
+            write_stub(
+                stubs / "uname",
+                'case "$1" in -s|"") echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n',
+            )
+            write_stub(stubs / "sw_vers", "echo 0.0\n")
 
         result = subprocess.run(
             ["bash", "--noprofile", "--norc", str(ROOT / "scripts" / script)],

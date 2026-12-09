@@ -199,8 +199,9 @@ apply_platform_config() {
 # when that manager knows rex.service (rex_user_unit_state).
 #
 # Never restarts Rex: a restart ends every Rex session, so the person restarts
-# it when it suits them. A new node then needs a one-time Tailscale sign-in;
-# see docs/bootstrap.md.
+# it when it suits them, and is asked to only when rex_server_run_state says the
+# running server is outdated. A new node then needs a one-time Tailscale
+# sign-in; see docs/bootstrap.md.
 # ------------------------------------------------------------------------------
 configure_rex_server() {
   case "$(rex_user_unit_state)" in
@@ -222,7 +223,38 @@ configure_rex_server() {
     warn "systemctl --user daemon-reload failed; run it before restarting Rex"
     return 0
   fi
-  log "Rex picks up the drop-in on its next start: systemctl --user restart rex.service (ends every Rex session)"
+
+  case "$(rex_server_run_state)" in
+    stopped) log "rex.service is not running and picks up the drop-in on its next start" ;;
+    current) log "Rex already runs the drop-in's command" ;;
+    outdated) warn "Rex may be running an older command; to pick up the drop-in, run: systemctl --user restart rex.service (ends every Rex session)" ;;
+  esac
+}
+
+# Compares the running Rex server's command line with the one systemd would
+# start now, and prints stopped, current or outdated. A command that cannot be
+# read counts as outdated. Call it after a daemon-reload, or systemd answers
+# with the command it loaded earlier. Only the command is compared: an
+# Environment= or other setting in a drop-in goes unnoticed.
+rex_server_run_state() {
+  local pid loaded running
+  pid="$(systemctl --user show rex.service -p MainPID --value)" || pid=""
+  if [[ "$pid" == 0 ]]; then
+    echo stopped
+    return
+  fi
+
+  # systemd prints ExecStart as "{ path=… ; argv[]=<command> ; ignore_errors=… }".
+  loaded="$(systemctl --user show rex.service -p ExecStart --value)" || loaded=""
+  loaded="${loaded#*argv\[\]=}"
+  loaded="${loaded%% ; ignore_errors=*}"
+  running="$(ps -ww -o args= -p "$pid" 2>/dev/null)" || running=""
+
+  if [[ -n "$running" && "$running" == "$loaded" ]]; then
+    echo current
+  else
+    echo outdated
+  fi
 }
 
 # ------------------------------------------------------------------------------

@@ -47,8 +47,8 @@ profile_trace() {
       symlink_opencode_ai_dirs install_ai_skills symlink_codex_config \
       audit_ai_tool_config apply_platform_config post_checks \
       print_next_steps install_server_packages write_bootstrap_profile_marker \
-      symlink_server_dotfiles ensure_server_git_identity post_checks_server \
-      print_server_next_steps; do
+      symlink_server_dotfiles ensure_server_git_identity configure_rex_server \
+      post_checks_server print_server_next_steps; do
       eval "$name() { echo $name; }"
     done
     if [[ -n "$PROFILE_TO_TRACE" ]]; then
@@ -105,6 +105,7 @@ ensure_server_git_identity
 install_tmux_plugins
 install_zsh_environment
 set_default_shell_zsh
+configure_rex_server
 post_checks_server
 print_server_next_steps" ]
 }

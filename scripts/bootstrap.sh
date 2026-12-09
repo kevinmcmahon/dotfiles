@@ -152,6 +152,7 @@ run_server_profile() {
   install_tmux_plugins
   install_zsh_environment
   set_default_shell_zsh
+  configure_rex_server
   post_checks_server
   print_server_next_steps
 }

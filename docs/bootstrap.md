@@ -28,9 +28,11 @@ less tree htop rsync unzip openssh-client dnsutils iproute2 procps lsof
 ```
 
 It links only the main Git config and ignore file, the Zsh entry files and
-layered environment, and `tmux.conf`. It installs no language runtime, AI CLI,
-AI configuration, private shell overlay, full Neovim configuration, or macOS
-asset. Networking remains a separate step.
+layered environment, and `tmux.conf`. When Rex is already installed, it also
+links the [Rex server](#rex-server-linux) drop-in. It installs no language
+runtime, AI CLI, AI configuration, private shell overlay, full Neovim
+configuration, or macOS asset. Host networking stays a separate step, in
+`scripts/setup-linux-networking.sh`.
 
 Bootstrap writes the selected non-secret profile name to
 `~/.config/dotfiles/profile`. Shell startup treats a missing or invalid marker
@@ -192,9 +194,10 @@ one of three kinds:
 destination to the list covers both. The list also names the generated common
 AI skills that each tool's audit section checks, and the npm config keys of the
 [package install policy](#package-install-policy). The `*.symlink` loops, Git
-identity templates, platform-only links, llm templates and the server profile
-keep their own code. `tests/expected_state.bats` fails when a destination in the
-list is missing from this document.
+identity templates, other platform-only links, llm templates and the server
+profile's shell, tmux and Git links keep their own code.
+`tests/expected_state.bats` fails when a destination in the list is missing from
+this document.
 
 At the end of phase 7, bootstrap runs the audit's Claude Code and Codex
 sections in a subshell. Failures there print as warnings and never stop
@@ -584,10 +587,11 @@ Output: pass/fail/warn counts with a summary. Exit code 1 if any failures.
 Rex clients, such as the Rex iOS app, reach a Linux machine
 through Rex's built-in Tailscale node. The node is a tailnet device of its own,
 named `<short-hostname>-rex`, and admits only its Tailscale owner. The Rex
-package installs `rex.service` as a systemd user unit. On the workstation
-profile, bootstrap links `rex/systemd/tailscale.conf` into that unit's drop-in
-directory and reloads the user systemd manager. Bootstrap never restarts Rex,
-because a restart ends every Rex session.
+package installs `rex.service` as a systemd user unit. On both profiles,
+bootstrap links `rex/systemd/tailscale.conf` into that unit's drop-in directory
+and reloads the user systemd manager. Bootstrap never restarts Rex, because a
+restart ends every Rex session. It asks for a restart when the running server's
+command differs from the one systemd would start now.
 
 The drop-in replaces the package's `ExecStart` line with a copy that adds the
 Tailscale flags. A Rex package update that changes the package line does not

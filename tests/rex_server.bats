@@ -21,7 +21,42 @@ setup() {
   cp "$REPO_ROOT/rex/systemd/tailscale.conf" "$DOTFILES_DIR/rex/systemd/tailscale.conf"
   export PATH="$STUB_BIN:/usr/bin:/bin"
   export REX_PACKAGE_EXECSTART="/usr/bin/rex server run --log-format text"
+  export REX_LOADED_COMMAND="$REX_PACKAGE_EXECSTART --tailscale --tailscale-hostname box-rex"
+  export REX_MAIN_PID=0
+  FAKE_REX_PID=""
   without_rex_service
+}
+
+teardown() {
+  stop_rex_server
+  assert_rex_left_running
+}
+
+# Stands in for a running Rex server: a real process that runs `sleep 300`.
+# Its own file descriptors keep bats from waiting for it.
+start_rex_server() {
+  sleep 300 >/dev/null 2>&1 3>&- &
+  FAKE_REX_PID=$!
+  export REX_MAIN_PID=$FAKE_REX_PID
+}
+
+# Ends that process once, and leaves REX_MAIN_PID naming it.
+stop_rex_server() {
+  [[ -n "$FAKE_REX_PID" ]] || return 0
+  kill "$FAKE_REX_PID"
+  wait "$FAKE_REX_PID" 2>/dev/null || true
+  FAKE_REX_PID=""
+}
+
+# Fails on any logged systemctl call beyond reading state and daemon-reload,
+# such as one that starts, stops or restarts Rex and so ends every session.
+# Runs after every test.
+assert_rex_left_running() {
+  [[ -e "$SYSTEMCTL_LOG" ]] || return 0
+  local allowed='--user (show-environment|daemon-reload|cat rex\.service|show rex\.service .*)'
+  run grep -vxE -e "$allowed" "$SYSTEMCTL_LOG"
+  echo "$output"
+  [ "$status" -eq 1 ]
 }
 
 # systemctl stubs: each logs its arguments. `systemctl --user show-environment`
@@ -34,8 +69,16 @@ setup() {
 # comments include a line that looks like a file header, as the real unit's do.
 # `cat` still succeeds when the repo drop-in is missing, so rex_user_unit_state
 # reports Rex as present and the audit reaches its missing-file check.
+#
+# `show` reports REX_MAIN_PID (0 when Rex is stopped) and, as the command
+# systemd would start, REX_LOADED_COMMAND.
 with_rex_service() {
   make_stub systemctl 'echo "$*" >>"$SYSTEMCTL_LOG"
+case "$*" in
+  "--user show rex.service -p MainPID --value") echo "$REX_MAIN_PID" ;;
+  "--user show rex.service -p ExecStart --value")
+    echo "{ path=${REX_LOADED_COMMAND%% *} ; argv[]=$REX_LOADED_COMMAND ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }" ;;
+esac
 [[ "$*" == "--user cat rex.service" ]] || exit 0
 printf "# /usr/lib/systemd/user/rex.service\n"
 printf "# /usr/lib/systemd/system, which runs one shared server.\n"
@@ -123,7 +166,60 @@ drop_in_dir() {
   [ "$status" -eq 0 ]
   [ -d "$(drop_in_dir)" ] && [ ! -L "$(drop_in_dir)" ]
   [ "$(readlink "$(drop_in_dir)/tailscale.conf")" = "$DOTFILES_DIR/rex/systemd/tailscale.conf" ]
-  [ "$(cat "$SYSTEMCTL_LOG")" = $'--user show-environment\n--user cat rex.service\n--user daemon-reload' ]
+  grep -Fxq -- '--user daemon-reload' "$SYSTEMCTL_LOG"
+}
+
+@test "configure_rex_server reloads systemd before it compares commands" {
+  with_rex_service
+  start_rex_server
+
+  run_bootstrap 'configure_rex_server'
+
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$SYSTEMCTL_LOG")" == *"--user daemon-reload"*"--user show rex.service"* ]]
+  [[ "$(sed '/daemon-reload/,$d' "$SYSTEMCTL_LOG")" != *"show rex.service"* ]]
+}
+
+@test "configure_rex_server asks for a restart when Rex runs an older command" {
+  with_rex_service
+  start_rex_server
+
+  run_bootstrap 'set -euo pipefail; configure_rex_server'
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"systemctl --user restart rex.service"*"ends every Rex session"* ]]
+}
+
+@test "configure_rex_server asks for no restart when Rex already runs the drop-in's command" {
+  with_rex_service
+  start_rex_server
+  export REX_LOADED_COMMAND="sleep 300"
+
+  run_bootstrap 'set -euo pipefail; configure_rex_server'
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rex already runs"* ]]
+  [[ "$output" != *"restart"* ]]
+}
+
+@test "configure_rex_server asks for no restart when rex.service is not running" {
+  with_rex_service
+
+  run_bootstrap 'set -euo pipefail; configure_rex_server'
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rex.service is not running"*"next start"* ]]
+  [[ "$output" != *"restart"* ]]
+}
+
+@test "configure_rex_server asks for a restart when the running command cannot be read" {
+  with_rex_service
+  start_rex_server
+  stop_rex_server
+
+  run_bootstrap 'set -euo pipefail; configure_rex_server'
+
+  [ "$status" -eq 0 ]
   [[ "$output" == *"systemctl --user restart rex.service"* ]]
 }
 

@@ -422,8 +422,8 @@ audit_section_xdg_config() {
 }
 
 # --- Package install policy ---
-# The release-age cooldown for uv, bun and npm, and npm's refusal to run
-# unapproved dependency install scripts.
+# The release-age cooldown for uv and bun, npm's release age of zero, and
+# npm's refusal to run unapproved dependency install scripts.
 audit_section_package_install_policy() {
   section "Package Install Policy"
   check_expected_state uv

@@ -706,8 +706,8 @@ install_codex() {
 }
 
 # Sets the npm user config keys listed by expected_npm_config (see
-# expected-state.sh): a release-age cooldown, and a failed install rather than
-# an unapproved dependency install script.
+# expected-state.sh): no release-age delay, and required approval for
+# dependency install scripts.
 #
 # `npm config set` rejects a key the running npm does not know, and
 # `npm config get` prints "undefined" for one. Such a key is skipped with a

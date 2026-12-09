@@ -146,12 +146,12 @@ fnm install --lts
 fnm use lts-latest
 fnm default lts-latest
 npm config set prefix "$HOME/.local"
-npm config set min-release-age 7
+npm config set min-release-age 0
 npm config set strict-allow-scripts true
 corepack enable
 ```
 
-The npm prefix keeps global packages and binaries stable across fnm-managed Node version changes. `~/.local/bin` is already part of the managed shell `PATH`. The other two keys are the npm half of the package install policy described in [bootstrap.md](bootstrap.md#package-install-policy): npm installs only versions published at least 7 days ago, and fails on a dependency install script that has not been approved.
+The npm prefix keeps global packages and binaries stable across fnm-managed Node version changes. `~/.local/bin` is already part of the managed shell `PATH`. The other two keys are the npm half of the package install policy described in [bootstrap.md](bootstrap.md#package-install-policy): npm installs releases without an age delay, and fails on a dependency install script that has not been approved.
 
 ### Python via uv
 

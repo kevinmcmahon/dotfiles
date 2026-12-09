@@ -82,13 +82,13 @@ expected_state_bun() {
 # ~/.npmrc, so the file stays local and only these keys are managed.
 #
 #   min-release-age       install only versions published at least this many
-#                         days ago
+#                         days ago; zero disables the delay
 #   strict-allow-scripts  fail the install when a dependency has an install
 #                         script that has not been approved, instead of
 #                         running it
 expected_npm_config() {
   printf '%s\t%s\n' \
-    min-release-age 7 \
+    min-release-age 0 \
     strict-allow-scripts true
 }
 

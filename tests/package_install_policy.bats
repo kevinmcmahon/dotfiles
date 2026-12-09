@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 
-# The package install policy: a release-age cooldown for uv, bun and npm, and
-# an npm install that fails on a dependency install script nobody has
-# approved. uv and bun read repo-owned config files linked into place; npm
-# keeps local state in ~/.npmrc, so bootstrap sets its keys.
+# The package install policy: a release-age cooldown for uv and bun, no
+# release-age delay for npm, and an npm install that fails on a dependency
+# install script nobody has approved. uv and bun read repo-owned config files
+# linked into place; npm keeps local state in ~/.npmrc, so bootstrap sets its
+# keys.
 
 # Each bats test runs in its own subshell, so a variable a test exports for
 # its npm stub is meant to stay local to that test.
@@ -46,7 +47,7 @@ make_npm_stub() {
   make_stub npm 'echo "$*" >>"$NPM_LOG"
 if [[ "$1 $2" == "config get" ]]; then
   case "$3" in
-    min-release-age) echo "${NPM_MIN_RELEASE_AGE-7}" ;;
+    min-release-age) echo "${NPM_MIN_RELEASE_AGE-0}" ;;
     strict-allow-scripts) echo "${NPM_STRICT_ALLOW_SCRIPTS-true}" ;;
     prefix) echo "$HOME/.local" ;;
   esac
@@ -111,10 +112,10 @@ link_policy_files() {
   [[ $'\n'"$output"$'\n' == *$'\n'bun$'\n'* ]]
 }
 
-@test "npm is expected to wait seven days and refuse unapproved install scripts" {
+@test "npm is expected to allow current releases and refuse unapproved install scripts" {
   source "$REPO_ROOT/scripts/lib/expected-state.sh"
 
-  [ "$(expected_npm_config)" = "$(printf 'min-release-age\t7\nstrict-allow-scripts\ttrue')" ]
+  [ "$(expected_npm_config)" = "$(printf 'min-release-age\t0\nstrict-allow-scripts\ttrue')" ]
 }
 
 @test "the repo uv config excludes releases newer than seven days" {
@@ -171,13 +172,14 @@ link_policy_files() {
   [ "$(readlink "$HOME/.bunfig.toml")" = "$DOTFILES_DIR/bun/bunfig.toml" ]
 }
 
-@test "setup_node sets the npm install policy" {
+@test "setup_node sets the npm release age to zero over an existing delay and keeps script approval" {
   make_node_toolchain_stubs
+  export NPM_MIN_RELEASE_AGE=7
 
   run_bootstrap 'INSTALL_NODE=1 setup_node'
 
   [ "$status" -eq 0 ]
-  grep -Fxq "config set min-release-age 7" "$NPM_LOG"
+  grep -Fxq "config set min-release-age 0" "$NPM_LOG"
   grep -Fxq "config set strict-allow-scripts true" "$NPM_LOG"
 }
 
@@ -190,7 +192,7 @@ link_policy_files() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARN:"*"npm 0.0.0 does not support strict-allow-scripts"*"fnm install --lts"* ]]
   [[ "$output" == *"still running"* ]]
-  grep -Fxq "config set min-release-age 7" "$NPM_LOG"
+  grep -Fxq "config set min-release-age 0" "$NPM_LOG"
   run grep -Fq "config set strict-allow-scripts" "$NPM_LOG"
   [ "$status" -ne 0 ]
 }
@@ -201,7 +203,7 @@ link_policy_files() {
   run bash "$REPO_ROOT/node/install.sh"
 
   [ "$status" -eq 0 ]
-  grep -Fxq "config set min-release-age 7" "$NPM_LOG"
+  grep -Fxq "config set min-release-age 0" "$NPM_LOG"
   grep -Fxq "config set strict-allow-scripts true" "$NPM_LOG"
 }
 
@@ -235,7 +237,7 @@ fi'
   [[ "$output" == *"Package Install Policy"* ]]
   [[ "$output" == *"✓"*"~/.config/uv/uv.toml -> $DOTFILES_DIR/uv/uv.toml"* ]]
   [[ "$output" == *"✓"*"~/.bunfig.toml -> $DOTFILES_DIR/bun/bunfig.toml"* ]]
-  [[ "$output" == *"✓"*"npm min-release-age: 7"* ]]
+  [[ "$output" == *"✓"*"npm min-release-age: 0"* ]]
   [[ "$output" == *"✓"*"npm strict-allow-scripts: true"* ]]
   [[ "$output" == *"PASS=5 FAIL=0 WARN=0"* ]]
 }
@@ -253,11 +255,11 @@ fi'
 @test "the audit fails npm settings that differ and names the fix" {
   link_policy_files
   make_npm_stub
-  export NPM_MIN_RELEASE_AGE=null NPM_STRICT_ALLOW_SCRIPTS=false
+  export NPM_MIN_RELEASE_AGE=7 NPM_STRICT_ALLOW_SCRIPTS=false
 
   run_audit audit_section_package_install_policy
 
-  [[ "$output" == *"✗"*"npm min-release-age: null (expected 7; run: npm config set min-release-age 7)"* ]]
+  [[ "$output" == *"✗"*"npm min-release-age: 7 (expected 0; run: npm config set min-release-age 0)"* ]]
   [[ "$output" == *"✗"*"npm strict-allow-scripts: false (expected true; run: npm config set strict-allow-scripts true)"* ]]
   [[ "$output" == *"PASS=3 FAIL=2 WARN=0"* ]]
 }

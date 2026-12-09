@@ -216,16 +216,18 @@ candidates should move to a separate skills repository before becoming
 ### Package install policy
 
 A compromised package release is usually reported and removed within days, and
-its usual payload is an install script. Bootstrap therefore makes uv, Bun and npm
-wait before they will install a new release, and makes npm refuse install
-scripts nobody has approved. pnpm, yarn and Deno are not covered; they do not
+its usual payload is an install script. Bootstrap therefore makes uv and Bun
+wait 7 days before they will install a new release, and makes npm refuse
+install scripts nobody has approved. npm gets no release-age delay, so global
+npm tools update as soon as a release ships. Its script approval still blocks
+the usual payload. pnpm, yarn and Deno are not covered, because they do not
 read these settings. cargo is handled separately, below the table.
 
 | Tool | Setting | Where | Effect |
 |------|---------|-------|--------|
 | uv | `exclude-newer = "7 days"` | `uv/uv.toml`, linked to `~/.config/uv/uv.toml` | Resolves only to files uploaded at least 7 days ago |
 | Bun | `minimumReleaseAge = 604800` | `bun/bunfig.toml`, linked to `~/.bunfig.toml` | Installs only versions published at least 7 days ago |
-| npm | `min-release-age=7` | `~/.npmrc`, set by `setup_node` | Installs only versions published at least 7 days ago |
+| npm | `min-release-age=0` | `~/.npmrc`, set by `setup_node` | Installs releases without a minimum age |
 | npm | `strict-allow-scripts=true` | `~/.npmrc`, set by `setup_node` | Fails the install when a dependency has an install script that is not approved, naming the package |
 
 Bootstrap runs every `cargo install` with `--locked`, so a tool is built
@@ -240,8 +242,9 @@ npm writes credentials and local settings to `~/.npmrc`, so that file stays
 local and bootstrap sets the two keys with `npm config set`. The keys and
 values are listed once, in `expected_npm_config` in
 `scripts/lib/expected-state.sh`; `setup_node`, `node/install.sh` and the audits
-all read that list. Both keys exist in npm 11.19. An npm that does not know a
-key rejects `npm config set` for it, so bootstrap skips that key with a
+all read that list. Setting the age to zero also clears an existing delay
+when bootstrap runs again. Both keys exist in npm 11.19. An npm that does not
+know a key rejects `npm config set` for it, so bootstrap skips that key with a
 warning and the audit fails until Node is upgraded (`fnm install --lts`, then
 rerun `node/install.sh`). Bun gets no script setting: it runs a dependency's
 install script only when the package is on its built-in list
@@ -284,9 +287,9 @@ What else this changes in daily use:
 
 - A project's own scripts and hooks (`prepare`, `pre*`, `post*`) still run.
   The policy covers the install scripts of dependencies only.
-- A release newer than 7 days is invisible to all three tools. To take one
-  deliberately, override for that command: `npm install --min-release-age=0`,
-  `uv ... --exclude-newer <date>`, or a project-level `bunfig.toml`.
+- uv and Bun exclude releases newer than 7 days. Override the delay with
+  `uv ... --exclude-newer <date>` or a project-level `bunfig.toml`.
+  npm requires no age override.
 - `uv lock` records the cooldown in the project's `uv.lock` under `[options]`,
   so a lockfile written on this machine carries it to anyone else who uses
   that lockfile.

@@ -79,6 +79,16 @@ risk = "workflow"
 notes = "Install selected workflow skills only; avoid importing the whole repo because several skills overlap with existing Swift and macOS guidance."
 
 [[external]]
+name = "socratic-tutor"
+source = "janestreet/agent_skills"
+agents = ["codex", "claude-code", "opencode"]
+skills = ["socratic-tutor"]
+reviewed_ref = "45a7e47ad18b692e0df94df5619bc38b482f3d51"
+reviewed_at = "2026-12-13"
+risk = "workflow"
+notes = "Jane Street's tutor asks one question at a time when the user requests a lesson or quiz."
+
+[[external]]
 name = "pplx-search"
 source = "kevinmcmahon/pplx-search"
 agents = ["codex", "opencode"]
